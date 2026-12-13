@@ -11,6 +11,18 @@ loki.source.file "security_logs" {
     forward_to = [loki.write.local.receiver]
 }
 
+loki.source.file "suricata_logs" {
+    targets = [
+        {
+            __path__ = "/var/log/suricata/eve.json",
+            job      = "suricata",
+            service  = "catatuang-suricata",
+        },
+    ]
+
+    forward_to = [loki.write.local.receiver]
+}
+
 loki.write "local" {
     endpoint {
         url = "http://loki:3100/loki/api/v1/push"

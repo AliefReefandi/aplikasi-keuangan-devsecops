@@ -17,6 +17,14 @@ __pycache__/
 *.sqlite
 *.sqlite3
 
+# Suricata runtime logs and backup
+suricata/logs/
+suricata/suricata.yaml.bak
+
+# Downloaded Suricata rules
+suricata/rules/suricata.rules
+suricata/rules/classification.config
+
 # Logs
 logs/
 *.log
@@ -27,3 +35,4 @@ zap-report.html
 # Local development and security testing
 venv-checkov/
 console/results_json.json
+trivy-result.json
