@@ -9,6 +9,7 @@ on:
       - feature-security-hardening
       - APP_FIX
       - feature-monitoring
+      - feature-dast-integration
 
   pull_request:
     branches:
@@ -107,3 +108,76 @@ jobs:
       - name: Checkov Docker Compose Scan
         run: |
           checkov -f docker-compose.yml --framework yaml
+
+
+  dast:
+    name: DAST - Dynamic Security Testing
+    runs-on: ubuntu-latest
+    # DAST baru dijalankan kalo test dan scan image sudah lolos (fail-fast).
+    needs: [security-and-test, docker-build]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Buat file .env khusus CI
+        run: |
+          cat > .env <<ENVEOF
+          DB_NAME=keuangan
+          MYSQL_APP_USER=keuangan_app
+          MYSQL_APP_PASSWORD=$(openssl rand -hex 16)
+          MYSQL_ROOT_PASSWORD=$(openssl rand -hex 16)
+          SECRET_KEY=$(openssl rand -hex 32)
+          SESSION_COOKIE_SECURE=false
+          APP_IMAGE=catatuang-app:dast
+          ENVEOF
+
+      - name: Jalankan aplikasi dengan Docker Compose
+        run: |
+          docker build -t catatuang-app:dast .
+          docker compose up -d app
+
+      - name: Tunggu aplikasi siap
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fs -o /dev/null http://127.0.0.1:5000/login; then
+              echo "Aplikasi siap"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Aplikasi tidak bisa diakses"
+          docker compose logs db-init app
+          exit 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: DAST Skenario Serangan (SQLi, XSS, IDOR, CSRF, Rate Limit)
+        env:
+          BASE_URL: http://127.0.0.1:5000
+        run: |
+          pip install requests
+          python dast/dast_attack.py
+
+      - name: OWASP ZAP Baseline Scan
+        run: |
+          mkdir -p zap-output
+          cp .zap/rules.tsv zap-output/rules.tsv
+          chmod -R 777 zap-output
+          docker run --rm --network host \
+            -v "${{ github.workspace }}/zap-output:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://127.0.0.1:5000 \
+              -c rules.tsv -m 2 -I \
+              -r zap-report.html -J zap-report.json
+
+      - name: Upload Laporan ZAP
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-report
+          path: zap-output/
+
