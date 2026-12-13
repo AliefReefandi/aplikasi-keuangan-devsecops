@@ -6,8 +6,8 @@
 | Informasi | Keterangan |
 |---|---|
 | Nama aplikasi | CatatUang |
-| Jenis pengujian | Security Testing |
-| Tanggal pengujian | 23 November 2026 |
+| Jenis pengujian | Security Testing manual dan DAST otomatis |
+| Tanggal pengujian | 23 November 2026 (manual), 13 Desember 2026 (DAST otomatis) |
 | Environment | Docker Desktop |
 | Backend | Flask |
 | Database | MySQL 8.0 |
@@ -95,7 +95,7 @@ Query DELETE juga menggunakan parameter:
 
 `DELETE FROM transaksi WHERE id = %s AND user_id = %s`
 
-Kesimpulan: Implementasi kode telah membatasi penghapusan berdasarkan kepemilikan transaksi. Pengujian langsung terhadap endpoint penghapusan lintas pengguna belum dilakukan.
+Kesimpulan: Implementasi kode telah membatasi penghapusan berdasarkan kepemilikan transaksi. Pada pengujian manual, endpoint ini hanya diverifikasi melalui pemeriksaan kode. Pengujian langsung terhadap penghapusan lintas pengguna kemudian dilakukan secara otomatis oleh DAST pada pipeline (lihat bagian 5), dan permintaan tersebut ditolak dengan HTTP 404.
 
 #### 3.6 Rate Limiting
 
@@ -156,23 +156,79 @@ Kesimpulan: Header keamanan ditemukan pada HTTP response yang diuji.
 | 5 | Authentication Testing | Berhasil dilindungi |
 | 6 | Broken Access Control / IDOR | Akses ditolak |
 | 7 | Isolasi Data Pengguna | Berjalan sesuai harapan |
-| 8 | Proteksi Endpoint Penghapusan | Terverifikasi melalui pemeriksaan kode |
+| 8 | Proteksi Endpoint Penghapusan | Terverifikasi melalui pemeriksaan kode dan DAST otomatis |
 | 9 | Rate Limiting | Berhasil diuji |
 | 10 | CSRF Protection | Berhasil diuji |
 | 11 | Security Headers | Ditemukan pada response |
 
-### 5. Kesimpulan
+### 5. DAST Otomatis pada Pipeline CI/CD
+
+Setelah pengujian manual, sebagian besar skenario di atas dijadikan pengujian otomatis pada job **DAST - Dynamic Security Testing** di `.github/workflows/ci.yml`. Job ini berjalan setelah job pengujian dan pemindaian image berhasil.
+
+Alur job DAST:
+
+1. GitHub Actions membuat file `.env` khusus CI dengan password acak.
+2. Image aplikasi dibangun, lalu aplikasi dan database dijalankan dengan `docker compose up -d app`.
+3. Job menunggu sampai halaman `/login` dapat diakses.
+4. Script `dast/dast_attack.py` menjalankan skenario serangan.
+5. OWASP ZAP baseline scan dijalankan terhadap `http://127.0.0.1:5000`.
+6. Laporan ZAP disimpan sebagai artifact `zap-report`.
+
+#### 5.1 Skenario Serangan
+
+Script `dast/dast_attack.py` mengirim request HTTP ke aplikasi yang sedang berjalan. Script membuat dua akun uji (korban dan penyerang) dengan nama acak, lalu menjalankan skenario berikut.
+
+| No. | Skenario | Hasil yang Diharapkan | Hasil 13 Desember 2026 |
+|---|---|---|---|
+| 1 | Security headers pada `/login` | CSP, X-Frame-Options DENY, X-Content-Type-Options nosniff tersedia | Lulus |
+| 2 | SQL Injection login (`' OR '1'='1' -- `) | Ditolak dengan HTTP 401 | Lulus (401) |
+| 3 | Tambah transaksi tanpa token CSRF | Ditolak, transaksi tidak tersimpan | Lulus (302 ke dashboard) |
+| 4 | Stored XSS pada deskripsi transaksi | Payload tampil sebagai teks di halaman riwayat | Lulus |
+| 5 | IDOR: membuka edit transaksi milik akun lain | HTTP 404 | Lulus (404) |
+| 6 | IDOR: menghapus transaksi milik akun lain | HTTP 404 | Lulus (404) |
+| 7 | Brute force login | Diblokir dengan HTTP 429 | Lulus (429) |
+
+Jika salah satu skenario gagal, script berhenti dengan exit code 1 sehingga pipeline gagal.
+
+#### 5.2 OWASP ZAP Baseline Scan
+
+ZAP menjelajahi aplikasi selama maksimal 2 menit dan memeriksa response menggunakan aturan pasif. Aturan pada `.zap/rules.tsv` menetapkan temuan berikut sebagai **FAIL**:
+
+| ID | Aturan |
+|---|---|
+| 10020 | Anti-clickjacking Header (X-Frame-Options) |
+| 10021 | X-Content-Type-Options Header Missing |
+| 10038 | Content Security Policy Header Not Set |
+| 10010 | Cookie No HttpOnly Flag |
+| 10054 | Cookie without SameSite Attribute |
+| 10202 | Absence of Anti-CSRF Tokens |
+
+Aturan 10011 (Cookie Without Secure Flag) diabaikan karena pipeline menggunakan HTTP. Pada server produksi, opsi `SESSION_COOKIE_SECURE=true` diaktifkan.
+
+Hasil scan: **FAIL 0, WARN 3, PASS 65**. Ketiga peringatan bersifat informasi:
+
+| ID | Peringatan | Penjelasan |
+|---|---|---|
+| 10049 | Non-Storable Content | Disengaja, aplikasi mengirim `Cache-Control: no-store` agar data keuangan tidak tersimpan di cache browser |
+| 10111 | Authentication Request Identified | ZAP mengenali form login |
+| 10112 | Session Management Response Identified | ZAP mengenali cookie session |
+
+#### 5.3 Keterbatasan
+
+ZAP baseline scan hanya melakukan pemindaian pasif pada halaman yang dapat diakses tanpa login. Pengujian halaman yang membutuhkan login dilakukan oleh skenario serangan pada bagian 5.1.
+
+### 6. Kesimpulan
 
 Berdasarkan pengujian yang telah dilakukan, aplikasi CatatUang telah menerapkan beberapa mekanisme keamanan, seperti parameterized query, validasi input, autentikasi pengguna, pembatasan akses berdasarkan kepemilikan data, rate limiting, CSRF token, serta HTTP security headers.
 
-Seluruh skenario pengujian langsung memberikan hasil sesuai perlindungan yang diharapkan. Pemeriksaan kode juga menunjukkan adanya pembatasan kepemilikan pada endpoint penghapusan transaksi.
+Seluruh skenario pengujian langsung memberikan hasil sesuai perlindungan yang diharapkan. Sebagian besar skenario juga dijalankan secara otomatis oleh DAST di pipeline CI/CD, sehingga setiap perubahan kode diuji kembali sebelum digabungkan ke branch utama.
 
 Namun, hasil ini terbatas pada skenario dan environment pengujian yang dilakukan. Pengujian ini belum dapat menjamin bahwa seluruh kemungkinan kerentanan keamanan telah ditemukan atau ditangani.
 
-### 6. Bukti Pengujian
+### 7. Bukti Pengujian
 
 Seluruh screenshot dan bukti pendukung disimpan dalam direktori:
 
 `evidence/part-b/`
 
-Bukti tersebut mencakup hasil pengujian SQL Injection, XSS, autentikasi, kontrol akses, rate limiting, CSRF, dan security headers.
+Bukti tersebut mencakup hasil pengujian SQL Injection, XSS, autentikasi, kontrol akses, rate limiting, CSRF, dan security headers. Hasil DAST otomatis dapat dilihat pada log job DAST dan artifact `zap-report` di setiap run GitHub Actions.

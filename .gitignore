@@ -1,3 +1,4 @@
+@'
 # Python
 venv/
 __pycache__/
@@ -31,8 +32,10 @@ logs/
 
 # Local security reports
 zap-report.html
+trivy-result.json
 
 # Local development and security testing
 venv-checkov/
 console/results_json.json
-trivy-result.json
+zap-output/
+'@ | Set-Content -Encoding utf8 .gitignore
