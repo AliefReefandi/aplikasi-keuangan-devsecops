@@ -106,8 +106,21 @@ services:
       - alloy_data:/var/lib/alloy/data
     networks:
       - monitoring
+      - docker-api
     depends_on:
       - loki
+      - docker-proxy
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.1
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      NETWORKS: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-api
 
   prometheus:
     image: prom/prometheus:v3.5.0
@@ -171,5 +184,9 @@ networks:
     internal: true
 
   monitoring:
+    driver: bridge
+    internal: true
+
+  docker-api:
     driver: bridge
     internal: true
