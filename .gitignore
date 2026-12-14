@@ -1,4 +1,3 @@
-@'
 # Python
 venv/
 __pycache__/
@@ -38,4 +37,3 @@ trivy-result.json
 venv-checkov/
 console/results_json.json
 zap-output/
-'@ | Set-Content -Encoding utf8 .gitignore

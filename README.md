@@ -45,7 +45,7 @@ Semua komponen berjalan sebagai container dan dibagi ke empat jaringan Docker:
    ```
 2. Build image aplikasi. Nama tag harus sama dengan `APP_IMAGE` (atau nilai default di `docker-compose.yml`):
    ```powershell
-   docker build -t catatuang-app:v1.0.0-security-monitoring .
+   docker build -t catatuang-app:v1.1.0 .
    ```
 3. Jalankan semua service:
    ```powershell
