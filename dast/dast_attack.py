@@ -106,6 +106,9 @@ def uji_sql_injection():
     lulus = r.status_code == 401 and "/dashboard" not in r.headers.get("Location", "")
     catat("SQL Injection pada login", lulus, f"status {r.status_code}")
 
+def uji_endpoint_debug():
+    r = requests.get(BASE_URL + "/test-db", allow_redirects=False, timeout=TIMEOUT)
+    catat("Endpoint debug /test-db tidak tersedia", r.status_code == 404, f"status {r.status_code}")
 
 def uji_csrf(sesi):
     r = sesi.post(
@@ -174,6 +177,7 @@ def main():
 
     uji_security_headers()
     uji_sql_injection()
+    uji_endpoint_debug()
 
     sesi_korban = requests.Session()
     sesi_penyerang = requests.Session()

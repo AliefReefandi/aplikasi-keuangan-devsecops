@@ -119,3 +119,13 @@ def test_security_headers():
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["X-Frame-Options"] == "DENY"
     assert response.headers["Cache-Control"] == "no-store"
+
+
+
+def test_endpoint_test_db_tidak_tersedia():
+    app.config["TESTING"] = True
+
+    with app.test_client() as client:
+        response = client.get("/test-db")
+
+    assert response.status_code == 404

@@ -435,17 +435,6 @@ def logout():
 # Fitur keuangan
 # ---------------------------------------------------------------------------
 
-@app.route("/test-db")
-def test_db():
-    try:
-        connection = get_db_connection()
-        connection.close()
-        return "Koneksi ke database berhasil!"
-    except Exception:
-        app.logger.exception("Koneksi database gagal")
-        return "Koneksi database gagal.", 500
-
-
 @app.route("/dashboard")
 @login_required
 def dashboard():
